@@ -5,6 +5,7 @@
 - display: flex; 使其成为弹性容器
 - flex-grow: 1; 让每个选项卡平均分配可用空间
   */
+  #content-layout .ant-tabs-bar,
   .ant-tabs-bar {
     margin: 0;
     display: flex !important;
@@ -12,30 +13,53 @@
   }
   
   /* 新增规则：强制 .ant-tabs-nav-wrap 参与弹性布局，这是解决问题的关键 */
+  #content-layout .ant-tabs-nav-wrap,
   .ant-tabs-nav-wrap {
     display: flex !important;
-    flex: 1 !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
     overflow: hidden;
   }
 
+  /* 补充规则：确保内部滚动容器同样撑满宽度，避免选项卡挤在左侧 */
+  #content-layout .ant-tabs-nav-scroll,
+  .ant-tabs-nav-scroll {
+    display: flex !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
+  }
+
   /* 优化选项卡导航的flexbox布局，确保等宽显示 */
+  #content-layout .ant-tabs-nav,
   .ant-tabs-nav {
-    width: 100%;
+    width: 100% !important;
+    flex: 1 1 auto !important;
     display: flex !important;
     align-items: center;
   }
   
   /* 为选项卡内部添加内边距和文字大小调整 */
+  #content-layout .ant-tabs-tab,
   .ant-tabs-tab {
-    flex: 1 !important; /* 新增规则：强制选项卡等宽显示 */
+    flex: 1 1 0% !important; /* 新增规则：强制选项卡平均分配左右宽度 */
+    min-width: 0;
+    width: auto !important;
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
     text-align: center;
-    padding: 12px 16px !important;
+    padding: 14px 18px !important;
     margin-right: 0 !important;
-    font-size: 15px; /* 适中字号，避免选项卡拥挤错位 */
+    font-size: 24px !important; /* 放大选项卡字号，同时兼顾多标签不拥挤 */
+    font-weight: 500;
     line-height: 1.5;
+    box-sizing: border-box;
+  }
+
+  /* 适当放大选项卡图标尺寸 */
+  #content-layout .ant-tabs-tab .anticon,
+  .ant-tabs-tab .anticon {
+    font-size: 25px !important;
   }
   
   /* 为选项卡图标和文字之间添加间距 */
@@ -87,7 +111,7 @@
   .tab-content-pane h2 {
     margin-top: 8px;
     margin-bottom: 12px;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 600;
   }
 
@@ -103,7 +127,7 @@
   /* 调整 p 标签字体大小，使其更易于阅读。*/
   #content-layout .tab-content-pane p {
     line-height: 1.75;
-    font-size: 15px !important;
+    font-size: 16.5px !important;
     margin-bottom: 1em; /* 为段落添加底部外边距 */
   }
   
@@ -115,7 +139,7 @@
   .tab-content-pane ol li, .tab-content-pane ul li {
     margin-bottom: 0.5em;
     line-height: 1.75;
-    font-size: 15px; /* 调整列表项字体大小 */
+    font-size: 16.5px; /* 调整列表项字体大小 */
   }
 
   .tab-content-pane code {
