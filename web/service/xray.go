@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"runtime"
+	"strconv"
+	"strings"
 	"sync"
-    "strconv"
 
 	"x-ui/logger"
 	"x-ui/xray"
@@ -110,6 +111,12 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	if err := json.Unmarshal([]byte(templateConfig), xrayConfig); err != nil {
 		return nil, err
 	}
+
+	// Normalize outbounds for Xray-core v26.12.22+ compatibility:
+	// - flatten legacy settings.servers / settings.vnext to flat settings
+	// - convert deprecated blackhole outbounds to freedom with blocking firewall rule
+	// - remove empty freedom settings.noises or migrate non-empty noises to streamSettings.finalmask.udp
+	xrayConfig.OutboundConfigs = normalizeOutboundsForXray(xrayConfig.OutboundConfigs)
 
 
 	inbounds, err := s.inboundService.GetAllInbounds()
@@ -254,6 +261,12 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 		originalClients, ok := settings["clients"].([]interface{})
 		if ok {
 			clientStats := inbound.ClientStats
+			disabledEmails := make(map[string]bool, len(clientStats))
+			for _, stat := range clientStats {
+				if !stat.Enable && stat.Email != "" {
+					disabledEmails[stat.Email] = true
+				}
+			}
 
 			var xrayClients []interface{}
 			for _, clientRaw := range originalClients {
@@ -277,14 +290,7 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 				// -----------------------------------------------------------------
 				email, _ := c["email"].(string)
 				idStr, _ := c["id"].(string)
-				disabledByStat := false
-				for _, stat := range clientStats {
-					if stat.Email == email && !stat.Enable {
-						disabledByStat = true
-						break
-					}
-				}
-				if disabledByStat {
+				if email != "" && disabledEmails[email] {
 					logger.Infof("已从Xray配置中移除被禁用的用户: %s", email)
 					continue
 				}
@@ -478,4 +484,182 @@ func (s *XrayService) IsNeedRestartAndSetFalse() bool {
 // Check if Xray is not running and wasn't stopped manually, i.e. crashed
 func (s *XrayService) DidXrayCrash() bool {
 	return !s.IsXrayRunning() && !isManuallyStopped.Load()
+}
+
+// normalizeOutboundsForXray migrates legacy Xray outbound configs at generation time
+// so existing templates stored in SQLite remain compatible with Xray-core v26.12.22+.
+func normalizeOutboundsForXray(rawOutbounds json_util.RawMessage) json_util.RawMessage {
+	if len(rawOutbounds) == 0 {
+		return rawOutbounds
+	}
+	var outbounds []map[string]interface{}
+	if err := json.Unmarshal(rawOutbounds, &outbounds); err != nil {
+		logger.Warningf("无法规范化 outbounds 配置: %v", err)
+		return rawOutbounds
+	}
+
+	modified := false
+	for _, ob := range outbounds {
+		proto, _ := ob["protocol"].(string)
+		protoLower := strings.ToLower(proto)
+		settings, hasSettings := ob["settings"].(map[string]interface{})
+
+		switch protoLower {
+		case "shadowsocks", "trojan", "socks", "http":
+			if !hasSettings {
+				continue
+			}
+			if serversRaw, ok := settings["servers"]; ok {
+				if servers, ok := serversRaw.([]interface{}); ok && len(servers) > 0 {
+					if first, ok := servers[0].(map[string]interface{}); ok {
+						newSettings := make(map[string]interface{})
+						for k, v := range settings {
+							if k == "servers" {
+								continue
+							}
+							newSettings[k] = v
+						}
+						for k, v := range first {
+							if k == "users" && (protoLower == "socks" || protoLower == "http") {
+								if users, ok := v.([]interface{}); ok && len(users) > 0 {
+									if u0, ok := users[0].(map[string]interface{}); ok {
+										for uk, uv := range u0 {
+											newSettings[uk] = uv
+										}
+									}
+								}
+								continue
+							}
+							newSettings[k] = v
+						}
+						ob["settings"] = newSettings
+						modified = true
+					}
+				}
+			}
+		case "vless", "vmess":
+			if !hasSettings {
+				continue
+			}
+			if vnextRaw, ok := settings["vnext"]; ok {
+				if vnext, ok := vnextRaw.([]interface{}); ok && len(vnext) > 0 {
+					if first, ok := vnext[0].(map[string]interface{}); ok {
+						newSettings := make(map[string]interface{})
+						for k, v := range settings {
+							if k == "vnext" {
+								continue
+							}
+							newSettings[k] = v
+						}
+						for k, v := range first {
+							if k == "users" {
+								if users, ok := v.([]interface{}); ok && len(users) > 0 {
+									if u0, ok := users[0].(map[string]interface{}); ok {
+										for uk, uv := range u0 {
+											newSettings[uk] = uv
+										}
+									}
+								}
+								continue
+							}
+							newSettings[k] = v
+						}
+						ob["settings"] = newSettings
+						modified = true
+					}
+				}
+			}
+		case "blackhole":
+			reply := map[string]interface{}{"type": "none"}
+			if hasSettings {
+				if resp, ok := settings["response"].(map[string]interface{}); ok {
+					if rt, ok := resp["type"].(string); ok && rt != "" {
+						reply["type"] = strings.ToLower(rt)
+					}
+					if cd, ok := resp["customResponseData"].(string); ok && cd != "" {
+						reply["customResponseData"] = cd
+					}
+				}
+			}
+			ob["protocol"] = "freedom"
+			ob["settings"] = map[string]interface{}{
+				"firewall": []map[string]interface{}{
+					{
+						"action":   "block",
+						"logLevel": "none",
+						"reply":    reply,
+					},
+				},
+			}
+			modified = true
+		case "freedom":
+			if !hasSettings {
+				continue
+			}
+			if noisesRaw, exists := settings["noises"]; exists {
+				delete(settings, "noises")
+				modified = true
+				if noises, ok := noisesRaw.([]interface{}); ok && len(noises) > 0 {
+					var noiseItems []map[string]interface{}
+					for _, nRaw := range noises {
+						n, ok := nRaw.(map[string]interface{})
+						if !ok {
+							continue
+						}
+						nType, _ := n["type"].(string)
+						nType = strings.ToLower(nType)
+						packet := n["packet"]
+						item := map[string]interface{}{}
+						if nType == "rand" {
+							item["rand"] = packet
+						} else {
+							if nType != "" {
+								item["type"] = nType
+							}
+							if packet != nil {
+								item["packet"] = packet
+							}
+						}
+						if delay, ok := n["delay"]; ok && delay != nil && delay != "" {
+							item["delay"] = delay
+						}
+						noiseItems = append(noiseItems, item)
+					}
+					if len(noiseItems) > 0 {
+						stream, ok := ob["streamSettings"].(map[string]interface{})
+						if !ok {
+							stream = make(map[string]interface{})
+							ob["streamSettings"] = stream
+						}
+						finalmask, ok := stream["finalmask"].(map[string]interface{})
+						if !ok {
+							finalmask = make(map[string]interface{})
+							stream["finalmask"] = finalmask
+						}
+						var udpMasks []interface{}
+						if existing, ok := finalmask["udp"].([]interface{}); ok {
+							udpMasks = existing
+						}
+						udpMasks = append(udpMasks, map[string]interface{}{
+							"type": "noise",
+							"settings": map[string]interface{}{
+								"noise": noiseItems,
+							},
+						})
+						finalmask["udp"] = udpMasks
+					}
+				}
+			}
+		}
+	}
+
+	if !modified {
+		return rawOutbounds
+	}
+	res, err := json.Marshal(outbounds)
+	if err != nil {
+		logger.Warningf("序列化规范化后的 outbounds 失败: %v", err)
+		return rawOutbounds
+	}
+	return json_util.RawMessage(res)
 }
