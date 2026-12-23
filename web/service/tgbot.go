@@ -3587,11 +3587,19 @@ func (t *Tgbot) checkAndInstallSubconverter(chatId int64) {
 	t.SendMsgToTgbot(chatId, fmt.Sprintf("正在检测服务状态...\n地址: `%s`", subConverterUrl))
 
 	go func() {
-		tr := &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Get(subConverterUrl)
+		if err != nil && strings.Contains(err.Error(), "x509:") {
+			// 仅当访问本机订阅转换服务使用自签名证书时才跳过证书校验
+			tr := &http.Transport{
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			}
+			insecureClient := &http.Client{Transport: tr, Timeout: 3 * time.Second}
+			resp, err = insecureClient.Get(subConverterUrl)
 		}
-		client := &http.Client{Transport: tr, Timeout: 3 * time.Second}
-		_, err := client.Get(subConverterUrl)
+		if resp != nil {
+			resp.Body.Close()
+		}
 
 		if err == nil {
 			t.SendMsgToTgbot(chatId, fmt.Sprintf("✅ 服务已存在！\n\n您可以直接通过以下地址访问：\n`%s`", subConverterUrl))
