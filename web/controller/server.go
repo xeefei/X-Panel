@@ -166,7 +166,24 @@ func (a *ServerController) getXrayLogs(c *gin.Context) {
 						switch obMap["protocol"] {
 						case "freedom":
 							if tag, ok := obMap["tag"].(string); ok {
-								freedoms = append(freedoms, tag)
+								isBlock := false
+								if settings, ok := obMap["settings"].(map[string]interface{}); ok {
+									if fw, ok := settings["firewall"].([]interface{}); ok {
+										for _, r := range fw {
+											if rm, ok := r.(map[string]interface{}); ok {
+												if action, ok := rm["action"].(string); ok && action == "block" {
+													isBlock = true
+													break
+												}
+											}
+										}
+									}
+								}
+								if isBlock {
+									blackholes = append(blackholes, tag)
+								} else {
+									freedoms = append(freedoms, tag)
+								}
 							}
 						case "blackhole":
 							if tag, ok := obMap["tag"].(string); ok {
