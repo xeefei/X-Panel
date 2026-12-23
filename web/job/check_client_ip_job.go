@@ -29,6 +29,11 @@ import (
 
 // ActiveClientIPs 中文注释: 用于在内存中跟踪每个用户的活跃IP (TTL机制)
 // 结构: map[用户email] -> map[IP地址] -> 最后活跃时间
+var (
+	accessLogEmailRegex = regexp.MustCompile(`email: ([^ ]+)`)
+	accessLogIPRegex    = regexp.MustCompile(`from (?:tcp:|udp:)?\[?([0-9a-fA-F\.:]+)\]?:\d+ accepted`)
+)
+
 var ActiveClientIPs = make(map[string]map[string]time.Time)
 var activeClientsLock sync.RWMutex
 
@@ -132,14 +137,19 @@ func (j *CheckDeviceLimitJob) parseAccessLog() {
 	}
 	defer file.Close()
 
+	// 中文注释: 检测日志文件是否被轮转或清空，防止偏移量大于文件大小导致永远读不到新日志
+	if stat, statErr := file.Stat(); statErr == nil && stat.Size() < j.lastPosition {
+		j.lastPosition = 0
+	}
+
 	// 中文注释: 移动到上次读取结束的位置，实现增量读取
 	file.Seek(j.lastPosition, 0)
 
 	scanner := bufio.NewScanner(file)
 
-	// 中文注释: 使用正则表达式从日志行中提取 email 和 IP
-	emailRegex := regexp.MustCompile(`email: ([^ ]+)`)
-	ipRegex := regexp.MustCompile(`from (?:tcp:|udp:)?\[?([0-9a-fA-F\.:]+)\]?:\d+ accepted`)
+	// 中文注释: 使用包级预编译的正则表达式提取 email 和 IP
+	emailRegex := accessLogEmailRegex
+	ipRegex := accessLogIPRegex
 
 	activeClientsLock.Lock()
 	defer activeClientsLock.Unlock()
@@ -210,13 +220,20 @@ func (j *CheckDeviceLimitJob) checkAllClientsLimit() {
 		}{Limit: inbound.DeviceLimit, Tag: inbound.Tag, Protocol: inbound.Protocol}
 	}
 
+	// 中文注释: 快速拷贝当前在线用户 IP 数量快照后立即释放 activeClientsLock，
+	// 避免在执行数据库查询和 gRPC 操作期间阻塞日志解析与过期 IP 清理
 	activeClientsLock.RLock()
+	activeSnapshot := make(map[string]int, len(ActiveClientIPs))
+	for email, ips := range ActiveClientIPs {
+		activeSnapshot[email] = len(ips)
+	}
+	activeClientsLock.RUnlock()
+
 	clientStatusLock.Lock()
-	defer activeClientsLock.RUnlock()
 	defer clientStatusLock.Unlock()
 
 	// 第一步: 处理当前在线的用户
-	for email, ips := range ActiveClientIPs {
+	for email, activeIPCount := range activeSnapshot {
 		traffic, err := j.inboundService.GetClientTrafficByEmail(email)
 		if err != nil || traffic == nil {
 			continue
@@ -228,7 +245,6 @@ func (j *CheckDeviceLimitJob) checkAllClientsLimit() {
 		}
 
 		isBanned := ClientStatus[email]
-		activeIPCount := len(ips)
 
 		// =====================================================================
 		// 设备限制的“观察期”逻辑 (完美解决切换网络误封问题)
@@ -286,7 +302,7 @@ func (j *CheckDeviceLimitJob) checkAllClientsLimit() {
 		if !isBanned {
 			continue
 		}
-		if _, online := ActiveClientIPs[email]; !online {
+		if _, online := activeSnapshot[email]; !online {
 			traffic, err := j.inboundService.GetClientTrafficByEmail(email)
 			if err != nil || traffic == nil {
 				continue
