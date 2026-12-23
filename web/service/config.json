@@ -21,7 +21,7 @@
       "port": 62789,
       "protocol": "tunnel",
       "settings": {
-      "address": "127.0.0.1"
+        "address": "127.0.0.1"
       }
     }
   ],
@@ -31,18 +31,38 @@
       "protocol": "freedom",
       "settings": {
         "domainStrategy": "AsIs",
-        "redirect": "",
-        "noises": []
+        "redirect": ""
       }
     },
     {
       "tag": "blocked",
-      "protocol": "blackhole",
-      "settings": {}
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "logLevel": "none",
+            "reply": {
+              "type": "none"
+            }
+          }
+        ]
+      }
     },
     {
       "tag": "api",
-      "protocol": "blackhole"
+      "protocol": "freedom",
+      "settings": {
+        "firewall": [
+          {
+            "action": "block",
+            "logLevel": "none",
+            "reply": {
+              "type": "none"
+            }
+          }
+        ]
+      }
     }
   ],
   "policy": {
@@ -54,7 +74,7 @@
         "downlinkOnly": 0,
         "statsUserUplink": true,
         "statsUserDownlink": true,
-        "statsUserOnline": true 
+        "statsUserOnline": true
       }
     },
     "system": {
