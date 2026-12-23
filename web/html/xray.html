@@ -565,22 +565,28 @@
         return SizeFormatter.sizeFormat(0) + ' / ' + SizeFormatter.sizeFormat(0);
       },
       findOutboundAddress(o) {
-        serverObj = null;
+        let serverObj = null;
         switch (o.protocol) {
           case Protocols.VMess:
           case Protocols.VLESS:
-            serverObj = o.settings.vnext;
+            if (o.settings?.address) {
+              return [o.settings.address + ':' + o.settings.port];
+            }
+            serverObj = o.settings?.vnext;
             break;
           case Protocols.HTTP:
           case Protocols.Socks:
           case Protocols.Shadowsocks:
           case Protocols.Trojan:
-            serverObj = o.settings.servers;
+            if (o.settings?.address) {
+              return [o.settings.address + ':' + o.settings.port];
+            }
+            serverObj = o.settings?.servers;
             break;
           case Protocols.DNS:
             return [o.settings?.address + ':' + o.settings?.port];
           case Protocols.Wireguard:
-            return o.settings.peers.map(peer => peer.endpoint);
+            return o.settings?.peers ? o.settings.peers.map(peer => peer.endpoint) : null;
           default:
             return null;
         }
