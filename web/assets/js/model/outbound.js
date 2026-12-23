@@ -1280,6 +1280,14 @@ Outbound.VmessSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
+        if (!ObjectUtil.isEmpty(json.address) || !ObjectUtil.isEmpty(json.port)) {
+            return new Outbound.VmessSettings(
+                json.address,
+                json.port,
+                json.id,
+                json.security,
+            );
+        }
         if (!ObjectUtil.isArrEmpty(json.vnext)) {
             const v = json.vnext[0] || {};
             const u = ObjectUtil.isArrEmpty(v.users) ? {} : v.users[0];
@@ -1290,18 +1298,15 @@ Outbound.VmessSettings = class extends CommonClass {
                 u.security,
             );
         }
+        return new Outbound.VmessSettings();
     }
 
     toJson() {
         return {
-            vnext: [{
-                address: this.address,
-                port: this.port,
-                users: [{
-                    id: this.id,
-                    security: this.security
-                }]
-            }]
+            address: this.address,
+            port: this.port,
+            id: this.id,
+            security: this.security,
         };
     }
 };
@@ -1359,6 +1364,13 @@ Outbound.TrojanSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
+        if (!ObjectUtil.isEmpty(json.address) || !ObjectUtil.isEmpty(json.port)) {
+            return new Outbound.TrojanSettings(
+                json.address,
+                json.port,
+                json.password,
+            );
+        }
         if (ObjectUtil.isArrEmpty(json.servers)) return new Outbound.TrojanSettings();
         return new Outbound.TrojanSettings(
             json.servers[0].address,
@@ -1369,11 +1381,9 @@ Outbound.TrojanSettings = class extends CommonClass {
 
     toJson() {
         return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                password: this.password,
-            }],
+            address: this.address,
+            port: this.port,
+            password: this.password,
         };
     }
 };
@@ -1389,6 +1399,16 @@ Outbound.ShadowsocksSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
+        if (!ObjectUtil.isEmpty(json.address) || !ObjectUtil.isEmpty(json.port)) {
+            return new Outbound.ShadowsocksSettings(
+                json.address,
+                json.port,
+                json.password,
+                json.method,
+                json.uot,
+                json.UoTVersion,
+            );
+        }
         let servers = json.servers;
         if (ObjectUtil.isArrEmpty(servers)) servers = [{}];
         return new Outbound.ShadowsocksSettings(
@@ -1403,14 +1423,12 @@ Outbound.ShadowsocksSettings = class extends CommonClass {
 
     toJson() {
         return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                password: this.password,
-                method: this.method,
-                uot: this.uot,
-                UoTVersion: this.UoTVersion,
-            }],
+            address: this.address,
+            port: this.port,
+            password: this.password,
+            method: this.method,
+            uot: this.uot,
+            UoTVersion: this.UoTVersion,
         };
     }
 };
@@ -1425,6 +1443,14 @@ Outbound.SocksSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
+        if (!ObjectUtil.isEmpty(json.address) || !ObjectUtil.isEmpty(json.port)) {
+            return new Outbound.SocksSettings(
+                json.address,
+                json.port,
+                json.user || '',
+                json.pass || '',
+            );
+        }
         let servers = json.servers;
         if (ObjectUtil.isArrEmpty(servers)) servers = [{ users: [{}] }];
         return new Outbound.SocksSettings(
@@ -1436,13 +1462,15 @@ Outbound.SocksSettings = class extends CommonClass {
     }
 
     toJson() {
-        return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                users: ObjectUtil.isEmpty(this.user) ? [] : [{ user: this.user, pass: this.pass }],
-            }],
+        const result = {
+            address: this.address,
+            port: this.port,
         };
+        if (!ObjectUtil.isEmpty(this.user)) {
+            result.user = this.user;
+            result.pass = this.pass;
+        }
+        return result;
     }
 };
 Outbound.HttpSettings = class extends CommonClass {
@@ -1455,6 +1483,14 @@ Outbound.HttpSettings = class extends CommonClass {
     }
 
     static fromJson(json = {}) {
+        if (!ObjectUtil.isEmpty(json.address) || !ObjectUtil.isEmpty(json.port)) {
+            return new Outbound.HttpSettings(
+                json.address,
+                json.port,
+                json.user || '',
+                json.pass || '',
+            );
+        }
         let servers = json.servers;
         if (ObjectUtil.isArrEmpty(servers)) servers = [{ users: [{}] }];
         return new Outbound.HttpSettings(
@@ -1466,13 +1502,15 @@ Outbound.HttpSettings = class extends CommonClass {
     }
 
     toJson() {
-        return {
-            servers: [{
-                address: this.address,
-                port: this.port,
-                users: ObjectUtil.isEmpty(this.user) ? [] : [{ user: this.user, pass: this.pass }],
-            }],
+        const result = {
+            address: this.address,
+            port: this.port,
         };
+        if (!ObjectUtil.isEmpty(this.user)) {
+            result.user = this.user;
+            result.pass = this.pass;
+        }
+        return result;
     }
 };
 
